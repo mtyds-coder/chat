@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>聊天室（网页版）更新日志</title>
+<style>
+  :root{color-scheme:light;--bg:#f2f5fa;--card:#fff;--text:#1c2738;--sub:#68778d;--blue:#1769e0;--line:#e3e9f2}
+  *{box-sizing:border-box}
+  body{margin:0;padding:28px 16px 48px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text)}
+  main{max-width:880px;margin:0 auto}
+  header{padding:26px 28px;border-radius:18px;background:linear-gradient(140deg,#1b6cf2,#0d4fb8);color:#fff;box-shadow:0 8px 24px #174c9b24}
+  h1{margin:0;font-size:25px}
+  header p{margin:9px 0 0;color:#e5efff;font-size:14px;line-height:1.7}
+  .timeline{position:relative;margin:24px 0 0;padding-left:25px}
+  .timeline:before{content:"";position:absolute;top:10px;bottom:10px;left:7px;width:2px;background:#d6e2f2}
+  article{position:relative;margin:0 0 14px;padding:18px 20px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 2px 8px #1c27380a}
+  article:before{content:"";position:absolute;left:-24px;top:23px;width:10px;height:10px;border:3px solid var(--bg);border-radius:50%;background:var(--blue)}
+  .version{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:8px}
+  h2{margin:0;font-size:17px}
+  .badge{padding:3px 8px;border-radius:20px;background:#eaf2ff;color:#1558ba;font-size:11px;font-weight:600}
+  .badge.alpha{background:#fff4df;color:#9a5b00}
+  ul{margin:0;padding-left:20px;color:#35445b;font-size:14px;line-height:1.75}
+  li+li{margin-top:3px}
+  .file{display:inline-block;margin-top:10px;color:var(--blue);font-size:12px;text-decoration:none;overflow-wrap:anywhere}
+  .file:hover{text-decoration:underline}
+  .note{margin-top:20px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--sub);font-size:12px;line-height:1.7}
+  code{padding:1px 5px;border-radius:4px;background:#eef3fb;font-size:12px}
+  @media(max-width:560px){body{padding:16px 12px 30px}header{padding:22px 20px}h1{font-size:21px}article{padding:16px}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>聊天室（网页版）更新日志</h1>
+    <p>记录当前目录中从 v1.0.0 起的版本文件及主要变化。各版本均可点击打开；网页版与 <code>python/chat_client_12345_UI_2.2.py</code> 共用同一套 MQTT 主题与加密算法，两端可互相收发。</p>
+  </header>
+
+  <section class="timeline" aria-label="版本更新记录">
+    <article>
+      <div class="version"><h2>v1.0.0</h2><span class="badge">最新版</span></div>
+      <ul>
+        <li>首个网页版：把 <code>chat_client_12345_UI_2.2.py</code>（pygame 窗口版）整体移植成自包含单文件网页，HTML + CSS + 原生 JS，无依赖、无构建，双击 <code>聊天室v1.0.0.html</code> 即可使用。</li>
+        <li>网络层照搬 <code>chat_bus_2.2.py</code> 的 MQTT 3.1.1 over WebSocket：同样 4 个公共 broker 候选（broker.emqx.io → broker-cn.emqx.io → test.mosquitto → hivemq），连不上自动换下一个，全部失败按 1/2/4/8/15/30 秒退避重试，断线后 1.5 秒重连并自动补订阅。</li>
+        <li>加密层与 Python 版完全兼容：密钥 = PBKDF2-HMAC-SHA256(密码, sha256("chat22|频道"), 100000 轮, 32 字节)；keystream = HMAC-SHA256(key, nonce + 4 字节大端计数器) 拼接；报文仍是 <code>{e:1, n, d, m}</code> 四字段 base64。已实测双向互通：Python 加密的密文网页版能解，网页版加密的密文 Python 版也能解，密钥十六进制逐字节相同。</li>
+        <li>界面按 <code>PygameUI</code> 的原布局重画：顶栏 54px（标题 + 版本标签 + 状态圆点 + 状态文字 + 频道 + 昵称 ▾）、侧栏 208px（4 个频道带人数与「加密」标记、在线名册含机器人、底部保存/改名/退出）、输入区 58px、提示条 24px、消息行高 26px，配色沿用原常量（#101319 / #181d26 / #1f2631 / #3ec8ff / #ffb040 等）。</li>
+        <li>消息排版连同细节一起移植：时间戳 13 号灰、昵称 17 号按名字散列取 8 色（自己用青绿）、历史消息标注「（历史）」、自己的消息标注「（我）」、续行缩进对齐正文、中文避头点（行首标点并回上一行）。折行算法与 Python 版用同一套等宽假字体对拍 72 例，逐行完全一致。</li>
+        <li>频道 4 需要密码：点侧栏或 Ctrl+4 弹出密码框，密码只用于本地派生密钥，不上传；已在频道内重复输入则提示「密码已更新」；收不到对方密码时只警告一次「有消息解不开」。</li>
+        <li>在线名册走 retained 存在消息，90 秒 TTL，30 秒心跳，5 秒扫一次过期；频道人数按当前名册统计。</li>
+        <li>操作方式（相对于 Python 版的差异）：<code>Ctrl+1~4</code> 切频道、<code>Ctrl+S</code> 保存记录、回车发送、Esc 清空输入；「保存记录」由写本地文件改为浏览器下载 <code>chat_history_时间戳.txt</code>（记录格式与原版一致）；「退出」改为断开并显示遮罩，网页无法关标签页，点「刷新并重新连接」即可。</li>
+        <li>新增 <code>?demo</code> 参数：在地址栏加 <code>?demo</code> 打开可看到示例消息与假名册，用来检查排版，不联网。</li>
+        <li>提示条会显示主题前缀、客户端 ID 和快捷键；若浏览器不支持 Web Crypto（非 https 且非本地文件打开），提示条转红字并拒绝加入加密频道；若用 file:// 双击打开后四个 broker 全连不上，会额外提示改用本地 http(s) 方式打开。</li>
+        <li>校验：抽出 <code>&lt;script&gt;</code> 交 node --check 通过；CONNECT/SUBSCRIBE/UNSUBSCRIBE/PUBLISH/PUBLISH(retain)/长报文/PINGREQ 共 9 项与 <code>chat_bus_2.2.py</code> 的打包结果逐字节一致；字节流粘包/半包解析正常；加密双向互通验证通过。</li>
+      </ul>
+      <a class="file" href="./chat-v1.0.0.html">打开 聊天室v1.0.0.html</a>
+    </article>
+  </section>
+
+  <div class="note">
+    说明：网页版和 Python 版共用主题前缀 <code>mtyds/chat/v22</code> 与频道 1/2/3/4，两边可以进同一个房间聊天；改名请点右上角昵称。公共 broker 属于第三方公开服务，任何人只要知道前缀都能看到明文频道的内容，敏感内容请用频道 4。
+  </div>
+</main>
+</body>
+</html>
