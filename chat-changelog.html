@@ -51,6 +51,10 @@
         <li>新增 <code>clearMessages()</code>，修掉演示模式（<code>?demo</code>）只清数组不清 DOM、示例消息会叠在旧消息后面的问题。</li>
         <li>网络层与加密层零改动：与 v1.0.0 逐字节比对了工具/配置/加密/MQTT/网络共 21,064 个字符，完全相同；CONNECT/PUBLISH 等报文与 Python 版互通不受影响。</li>
         <li>校验：抽出 <code>&lt;script&gt;</code> 交 node --check 通过；最小 DOM 桩跑通 16 类网络事件、900 条消息洪水（数组与 DOM 节点数均为 800）、演示模式；本轮改动后同步脚本照常生成 Pages 三件套。</li>
+        <li>修复频道 4 密码形同虚设：以前 <code>CHANNEL_PASSWORDS</code> 里的密码值从未参与比对（只当「这频道要不要密码」的开关），随便输一个都能「进」频道，只是解不开别人的消息。现在先校验密码，输错直接提示「密码不对」并重新弹出密码框，密码正确才派生密钥并加入。</li>
+        <li>配合上一条：密码框点「确定」改成先关窗再发起请求，否则输错时 <code>need_password</code> 刚弹出的框会被随后的关闭动作立刻关掉。</li>
+        <li>顶栏版本徽标不再只显示 <code>2.2</code>（那是协议版本，容易被当成文件版本）：改成同时显示两者 <code>v1.0.1 · 2.2</code>，<code>&lt;title&gt;</code> 同步改为「聊天室 v1.0.1 · 公共 MQTT（协议 2.2）」。presence 报文里的协议字段 <code>v:"chat2.2"</code> 保持不变——改它会让 Python 端的在线名册对不上。</li>
+        <li>回归校验：新增 21 项断言（错密码/空密码/带尾空格/正确密码/频道内重复输错、徽标与 title 文本、协议字段未变、气泡四类节点），全部通过。</li>
       </ul>
       <a class="file" href="./chat-v1.0.1.html">打开 聊天室v1.0.1.html</a>
     </article>

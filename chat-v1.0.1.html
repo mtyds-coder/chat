@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>聊天室 2.2 · 公共 MQTT（网页版 v1.0.1）</title>
+<title>聊天室 v1.0.1 · 公共 MQTT（协议 2.2）</title>
 <!--
   聊天室v1.0.1.html —— chat_client_12345_UI_2.2.py 的网页移植版（v1.0.1 视觉改版）
   自包含单文件：HTML + CSS + 原生 JS，无依赖、无构建，双击即可打开。
@@ -222,7 +222,7 @@
 <body>
 <div id="app">
   <header id="topbar">
-    <div class="brand"><span class="logo">聊天室</span><span class="ver">2.2</span></div>
+    <div class="brand"><span class="logo">聊天室</span><span class="ver">v1.0.1 · 2.2</span></div>
     <span class="dot" id="dot"></span>
     <span id="status">正在连接公共 MQTT…</span>
     <span id="room">频道 1</span>
@@ -802,6 +802,14 @@ class ChatNet {
         return;
       }
       if (!password){ this.emit("need_password", channel); return; }
+      // 内置密码要真的校验：v1.0.0 只把 CHANNEL_PASSWORDS 当成「要不要密码」的开关，
+      // 密码值从没比对过，所以随便输都能进（只是解不开别人的消息）。这里改成先对密码。
+      const expected = CHANNEL_PASSWORDS[channel];
+      if (expected && password !== expected){
+        this.emit("error", "频道 " + channel + " 的密码不对，请重新输入");
+        this.emit("need_password", channel);   // 重新弹出密码框，不用再点一次频道
+        return;
+      }
       try { key = await deriveKey(password, channel); }
       catch (e){ this.emit("error", "密钥派生失败：" + e.message); return; }
     }
@@ -1065,12 +1073,14 @@ function confirmModal(){
   const m = state.modal;
   if (!m) return;
   const text = (el.mfield.value || "").trim();
+  // 先关再发起：密码不对时 net.join 会同步触发 need_password 重新弹窗，
+  // 如果关得晚就会把刚弹出来的框一起关掉。
+  closeModal();
   if (m.kind === "password"){
     if (text) net.join(m.channel, text);
   } else if (m.kind === "rename"){
     if (text) net.rename(text);
   }
-  closeModal();
 }
 el.mok.addEventListener("click", confirmModal);
 el.mcancel.addEventListener("click", closeModal);
