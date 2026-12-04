@@ -1,0 +1,59 @@
+name: chat-bot
+
+# 聊天室历史/名册机器人 —— 每 30 分钟起一次，每次跑 38 分钟，重叠 8 分钟接力。
+# 它只负责两件事：缓存每个频道的最近 N 条消息并在新人进频道时回放、清理过期的
+# retained 名册。短暂缺席几秒到几分钟基本无感，所以不追求严格无缝。
+#
+# 为什么重叠留到 8 分钟：GitHub 的 schedule 经常延后 5~15 分钟，留够余量才不会空档。
+# 重叠期会有两个机器人在线，代价是「新人进频道时历史可能回放两遍」（同一条消息出现两次），
+# 属于已知取舍——比起空档丢历史，重复更无害。
+#
+# 省钱原理：仓库是 Public，Actions 分钟数不计费；单个 job 上限 45 分钟（远低于 6 小时硬上限）。
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:        # 支持在 Actions 页面手动点一次
+
+permissions:
+  contents: read
+
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: 拉代码
+        uses: actions/checkout@v4
+
+      - name: 准备 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 安装依赖
+        run: pip install "websockets>=12"
+
+      - name: 取回上次的历史缓冲
+        uses: actions/cache/restore@v4
+        with:
+          path: bot_state.json
+          key: bot-state-${{ github.run_id }}
+          restore-keys: |
+            bot-state-
+
+      - name: 跑机器人（到 38 分钟自动退出，交接给下一次）
+        env:
+          CHAT_MINUTES: '38'
+          CHAT_STATE: bot_state.json
+          PYTHONIOENCODING: utf-8
+          PYTHONUNBUFFERED: '1'
+        run: python bot/chat_bot.py
+
+      - name: 存回历史缓冲
+        if: always() && hashFiles('bot_state.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: bot_state.json
+          key: bot-state-${{ github.run_id }}
