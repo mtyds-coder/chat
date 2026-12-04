@@ -1,0 +1,1269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>聊天室 2.2 · 公共 MQTT（网页版 v1.0.1）</title>
+<!--
+  聊天室v1.0.1.html —— chat_client_12345_UI_2.2.py 的网页移植版（v1.0.1 视觉改版）
+  自包含单文件：HTML + CSS + 原生 JS，无依赖、无构建，双击即可打开。
+
+  和 Python 版的关系：
+    * 网络层照抄 chat_bus_2.2.py 的 MQTT 3.1.1 over WebSocket（同一批公共 broker、
+      同样的 CONNECT/SUBSCRIBE/PUBLISH/PINGREQ 报文），浏览器 WebSocket 直接连；
+    * 加密层照抄同一套算法：密钥 = PBKDF2-HMAC-SHA256(密码, sha256("chat22|频道"),
+      100000 轮, 32 字节)；keystream = HMAC(key, nonce + 4 字节大端计数器) 拼接；
+      报文 = JSON {e:1, n:base64(12 字节随机), d:base64(密文), m:base64(HMAC 前 16 字节)}。
+      因此网页版和 Python 版的密文可以互通，频道 4 两边能互相看懂。
+    * 界面不再照搬 PygameUI 的行式排版（v1.0.0 是逐行绘制）：v1.0.1 起改成气泡消息，
+      配色与版本索引页、更新日志页统一为深蓝径向背景 + 半透明白面板 + 玉青/天蓝主色，
+      顶栏渐变标题、频道药丸、圆角输入框；正文交给 CSS 折行（中文避头点由浏览器断行规则处理）。
+
+  用法：
+    打开页面即可（默认前缀 mtyds/chat/v22，和 Python 版一致）
+    加 ?demo 看界面演示（塞几条假消息，不联网）
+    Ctrl+1~4 切频道 · Ctrl+S 保存记录 · 回车发送 · Esc 清空输入
+-->
+<style>
+  :root{
+    color-scheme: dark;
+    --bg1:#16213e; --bg2:#0b1020; --bg3:#06080f;
+    --panel:rgba(255,255,255,.03);
+    --panel-2:rgba(255,255,255,.06);
+    --panel-3:rgba(255,255,255,.09);
+    --line:rgba(255,255,255,.10);
+    --line-2:rgba(255,255,255,.16);
+    --text:#dfe7f5; --dim:#93a1b3; --faint:#647287;
+    --accent:#5eead4; --accent2:#7dd3fc; --violet:#a78bfa; --warn:#fbbf24;
+    --own-bd:rgba(94,234,212,.38);
+    --sidebar:208px; --topbar:54px; --inputh:58px; --hint:24px; --radius:18px;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    background:radial-gradient(circle at 50% 0%, var(--bg1) 0%, var(--bg2) 55%, var(--bg3) 100%);
+    background-attachment:fixed;
+    color:var(--text);overflow:hidden;
+    font-family:"Microsoft YaHei","微软雅黑","PingFang SC","Hiragino Sans GB",
+                "Noto Sans CJK SC","Source Han Sans SC","DengXian","SimHei","Segoe UI",sans-serif;
+    -webkit-font-smoothing:antialiased;user-select:none;
+  }
+  button{font-family:inherit;border:0;background:none;color:inherit;cursor:pointer}
+  #app{display:grid;grid-template-columns:var(--sidebar) 1fr;
+       grid-template-rows:var(--topbar) 1fr var(--hint);height:100vh}
+
+  /* ---------- 顶栏 ---------- */
+  #topbar{grid-column:1/-1;grid-row:1;display:flex;align-items:center;gap:8px;
+          padding:0 18px 0 16px;min-width:0;
+          background:rgba(11,16,32,.66);backdrop-filter:blur(14px);
+          -webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+  .brand{display:flex;align-items:center;gap:8px;white-space:nowrap;flex:0 0 auto}
+  .logo{font-size:20px;font-weight:800;letter-spacing:1px;
+        background:linear-gradient(90deg,#5eead4,#7dd3fc,#a78bfa);
+        -webkit-background-clip:text;background-clip:text;color:transparent}
+  .ver{padding:2px 7px;border-radius:20px;font-size:11px;font-weight:600;
+       background:rgba(94,234,212,.14);color:var(--accent);
+       border:1px solid rgba(94,234,212,.30)}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--warn);
+       flex:0 0 auto;margin-left:8px;box-shadow:0 0 10px currentColor}
+  .dot.ok{background:var(--accent)} .dot.bad{background:#f87171}
+  #status{flex:1 1 auto;min-width:0;font-size:13px;color:var(--dim);
+          white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #room{font-size:13px;color:var(--accent2);white-space:nowrap;flex:0 0 auto;
+        margin-left:6px;padding:3px 10px;border-radius:20px;
+        background:rgba(125,211,252,.10);border:1px solid rgba(125,211,252,.22)}
+  #nick{font-size:14px;color:var(--text);white-space:nowrap;flex:0 0 auto;
+        padding:5px 12px;border-radius:20px;max-width:240px;overflow:hidden;
+        text-overflow:ellipsis;background:rgba(255,255,255,.06);
+        border:1px solid var(--line)}
+  #nick:hover{background:rgba(94,234,212,.12);border-color:rgba(94,234,212,.40)}
+
+  /* ---------- 侧栏 ---------- */
+  #sidebar{grid-column:1;grid-row:2/4;display:flex;flex-direction:column;
+           background:rgba(255,255,255,.035);border-right:1px solid var(--line);
+           padding:4px 0 0;min-height:0}
+  .sb-label{font-size:11.5px;color:var(--faint);padding:6px 16px 0;letter-spacing:.5px}
+  #channels{padding:8px 12px 0;flex:0 0 auto}
+  .ch{height:42px;margin-bottom:7px;border-radius:12px;
+      background:rgba(255,255,255,.04);display:flex;align-items:center;
+      justify-content:space-between;padding:0 13px;
+      border:1px solid var(--line);gap:6px;transition:background .12s,border-color .12s}
+  .ch:hover{background:rgba(255,255,255,.07);border-color:var(--line-2)}
+  .ch.active{background:rgba(94,234,212,.12);border-color:rgba(94,234,212,.45)}
+  .ch .name{font-size:15px;color:var(--text)}
+  .ch.active .name{color:var(--accent)}
+  .ch .meta{font-size:12px;color:var(--faint);white-space:nowrap}
+  .ch.active .meta{color:rgba(94,234,212,.75)}
+  .hr{height:1px;background:var(--line);margin:8px 14px 0;flex:0 0 auto}
+  #roster{flex:1 1 auto;min-height:0;overflow-y:auto;padding:6px 12px 8px 16px}
+  .ro{display:flex;align-items:baseline;gap:6px;height:23px;font-size:13px;
+      white-space:nowrap}
+  .ro .b{color:var(--faint);font-size:13px;flex:0 0 auto}
+  .ro .n{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
+  .ro.me .n{color:var(--accent)}
+  .ro .tag{flex:0 0 auto;font-size:11px;color:var(--faint)}
+  #footbtns{flex:0 0 auto;height:var(--hint);display:flex;align-items:center;
+            gap:7px;padding:0 12px}
+  #footbtns button{height:19px;padding:0 11px;border-radius:20px;
+                   background:rgba(255,255,255,.06);font-size:11.5px;
+                   color:var(--dim);line-height:19px;border:1px solid var(--line)}
+  #footbtns button:hover{background:rgba(94,234,212,.12);color:var(--accent);
+                         border-color:rgba(94,234,212,.40)}
+
+  /* ---------- 消息区 ---------- */
+  #chat{grid-column:2;grid-row:2;display:flex;flex-direction:column;
+        min-width:0;min-height:0;position:relative;padding:8px 10px 10px}
+  #msgs{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;
+        background:var(--panel);border:1px solid var(--line);
+        border-radius:var(--radius);padding:16px 16px 8px;
+        display:flex;flex-direction:column;gap:12px;user-select:text}
+  #msgs::-webkit-scrollbar{width:8px}
+  #msgs::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:4px}
+  #msgs::-webkit-scrollbar-track{background:transparent}
+  #roster::-webkit-scrollbar{width:6px}
+  #roster::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:3px}
+  #empty{color:var(--faint);font-size:13px;padding:2px 0 0}
+
+  /* 气泡 */
+  .msg{display:flex;flex-direction:column;gap:5px;max-width:74%}
+  .msg.other{align-self:flex-start;align-items:flex-start}
+  .msg.me{align-self:flex-end;align-items:flex-end}
+  .meta{display:flex;align-items:baseline;gap:7px;font-size:11.5px;color:var(--faint);
+        padding:0 4px}
+  .msg.other .meta{flex-direction:row}
+  .msg.me .meta{flex-direction:row-reverse}
+  .who{font-size:12.5px;font-weight:600}
+  .meta .time{font-size:11px;color:var(--faint);opacity:.85}
+  .meta .flag{font-size:10px;padding:1px 6px;border-radius:20px;
+              background:rgba(167,139,250,.14);color:var(--violet);
+              border:1px solid rgba(167,139,250,.32)}
+  .bubble{padding:9px 14px;border-radius:16px;font-size:14.5px;line-height:1.65;
+          white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;
+          max-width:100%}
+  .msg.other .bubble{background:rgba(255,255,255,.06);border:1px solid var(--line);
+                     border-top-left-radius:6px}
+  .msg.me .bubble{background:linear-gradient(135deg,rgba(94,234,212,.18),rgba(56,189,248,.20));
+                  border:1px solid var(--own-bd);border-top-right-radius:6px;
+                  color:#eaf7ff}
+  .sys{align-self:center;max-width:88%;font-size:12px;color:var(--dim);
+       background:rgba(255,255,255,.04);border:1px solid var(--line);
+       padding:4px 13px;border-radius:20px;white-space:pre-wrap;
+       overflow-wrap:anywhere;text-align:center}
+
+  /* ---------- 输入区 ---------- */
+  #inputbar{flex:0 0 auto;height:var(--inputh);display:flex;align-items:center;
+            gap:9px;padding:0 12px 0 2px}
+  #inp{flex:1 1 auto;min-width:0;height:42px;color:var(--text);
+       background:rgba(255,255,255,.06);border:1px solid var(--line);
+       border-radius:22px;padding:0 16px;font-size:14.5px;font-family:inherit;
+       outline:none;user-select:text;transition:border-color .12s,background .12s}
+  #inp:focus{background:rgba(255,255,255,.08);border-color:rgba(94,234,212,.55);
+             box-shadow:0 0 0 3px rgba(94,234,212,.10)}
+  #inp::placeholder{color:var(--faint);font-size:13.5px}
+  #send{flex:0 0 auto;width:88px;height:42px;border-radius:22px;font-size:14.5px;
+        background:rgba(255,255,255,.06);color:var(--faint);
+        border:1px solid var(--line);transition:all .12s}
+  #send.on{background:linear-gradient(180deg,#6ee7db,#38bdf8);color:#04121a;
+           font-weight:700;border-color:transparent;
+           box-shadow:0 6px 18px rgba(56,189,248,.25)}
+  #send.on:hover{filter:brightness(1.08)}
+
+  /* ---------- 提示条 ---------- */
+  #hint{grid-column:2;grid-row:3;display:flex;align-items:center;padding:0 14px;
+        font-size:11.5px;color:var(--faint);white-space:nowrap;overflow:hidden;
+        text-overflow:ellipsis}
+  #hint.warn{color:#f87171}
+
+  /* ---------- 浮层提示 ---------- */
+  #toast{position:absolute;right:18px;bottom:calc(var(--inputh) + 14px);
+         max-width:70%;padding:7px 14px;border-radius:20px;font-size:12.5px;
+         background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.38);
+         color:var(--warn);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+         opacity:0;transition:opacity .18s;pointer-events:none;
+         backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+  #toast.show{opacity:1}
+
+  /* ---------- 弹窗 ---------- */
+  #overlay{position:fixed;inset:0;background:rgba(6,8,15,.72);
+           backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);
+           display:none;align-items:center;justify-content:center;z-index:10}
+  #overlay.show{display:flex}
+  #modal{width:400px;max-width:calc(100vw - 40px);padding:20px 22px 20px;
+         background:rgba(20,28,50,.96);border:1px solid rgba(94,234,212,.32);
+         border-radius:18px;box-shadow:0 24px 60px #00000080}
+  #mtitle{margin:0;font-size:17px;font-weight:800;color:#eaf2ff}
+  #msub{margin:8px 0 0;font-size:12.5px;color:var(--dim);line-height:1.6}
+  #mfield{width:100%;height:40px;margin-top:12px;padding:0 14px;font-size:14.5px;
+          font-family:inherit;color:var(--text);background:rgba(255,255,255,.06);
+          border:1px solid var(--line);border-radius:22px;outline:none;
+          user-select:text}
+  #mfield:focus{border-color:rgba(94,234,212,.55);
+                box-shadow:0 0 0 3px rgba(94,234,212,.10)}
+  .mbtns{display:flex;justify-content:flex-end;gap:9px;margin-top:16px}
+  .mbtns button{height:36px;min-width:96px;border-radius:22px;font-size:14px}
+  #mcancel{background:rgba(255,255,255,.07);color:var(--text);
+           border:1px solid var(--line)}
+  #mok{background:linear-gradient(180deg,#6ee7db,#38bdf8);color:#04121a;
+       font-weight:700;box-shadow:0 6px 18px rgba(56,189,248,.25)}
+
+  /* ---------- 退出遮罩 ---------- */
+  #bye{position:fixed;inset:0;background:rgba(6,8,15,.92);
+       backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+       display:none;flex-direction:column;align-items:center;justify-content:center;
+       gap:18px;z-index:20}
+  #bye.show{display:flex}
+  #bye p{margin:0;font-size:15px;color:var(--dim)}
+  #bye button{height:42px;padding:0 26px;border-radius:22px;font-size:15px;
+              font-weight:700;color:#04121a;
+              background:linear-gradient(180deg,#6ee7db,#38bdf8);
+              box-shadow:0 8px 24px rgba(56,189,248,.28)}
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="brand"><span class="logo">聊天室</span><span class="ver">2.2</span></div>
+    <span class="dot" id="dot"></span>
+    <span id="status">正在连接公共 MQTT…</span>
+    <span id="room">频道 1</span>
+    <button id="nick" title="点击修改昵称">用户</button>
+  </header>
+
+  <aside id="sidebar">
+    <div class="sb-label">频道</div>
+    <div id="channels"></div>
+    <div class="hr"></div>
+    <div class="sb-label">在线（含机器人）</div>
+    <div id="roster"></div>
+    <div id="footbtns">
+      <button data-act="save">保存记录</button>
+      <button data-act="rename">改名</button>
+      <button data-act="quit">退出</button>
+    </div>
+  </aside>
+
+  <main id="chat">
+    <div id="msgs"><div id="empty">还没有消息，在下面输入框里说点什么吧</div></div>
+    <div id="toast"></div>
+    <div id="inputbar">
+      <input id="inp" type="text" autocomplete="off" spellcheck="false"
+             placeholder="说点什么… 回车发送 · Ctrl+V 粘贴 · 支持中文输入法">
+      <button id="send">发送</button>
+    </div>
+  </main>
+
+  <div id="hint"></div>
+</div>
+
+<div id="overlay">
+  <div id="modal">
+    <h3 id="mtitle">修改昵称</h3>
+    <p id="msub">回车确认 · Esc 取消</p>
+    <input id="mfield" type="text" autocomplete="off" spellcheck="false">
+    <div class="mbtns">
+      <button id="mcancel">取消</button>
+      <button id="mok">确定</button>
+    </div>
+  </div>
+</div>
+
+<div id="bye">
+  <p id="byetext">已断开聊天连接</p>
+  <button id="byebtn">刷新并重新连接</button>
+</div>
+
+<script>
+"use strict";
+/* =========================================================================
+   0. 基础工具
+   ========================================================================= */
+const te = new TextEncoder();
+const td = new TextDecoder();
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const nowS = () => Date.now() / 1000;
+
+function concatBytes(){
+  let len = 0;
+  for (let i = 0; i < arguments.length; i++) len += arguments[i].length;
+  const out = new Uint8Array(len);
+  let off = 0;
+  for (let i = 0; i < arguments.length; i++) { out.set(arguments[i], off); off += arguments[i].length; }
+  return out;
+}
+function bytesEq(a, b){
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+function b64encode(bytes){
+  let s = "";
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s);
+}
+function b64decode(text){
+  const s = atob(text);
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+function randStr(n, pool){
+  const chars = pool || "abcdefghijklmnopqrstuvwxyz0123456789";
+  let s = "";
+  const rnd = new Uint32Array(n);
+  crypto.getRandomValues(rnd);
+  for (let i = 0; i < n; i++) s += chars[rnd[i] % chars.length];
+  return s;
+}
+function pad2(n){ return n < 10 ? "0" + n : "" + n; }
+function fmtFull(ts){
+  const d = new Date(ts * 1000);
+  return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " +
+         pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds());
+}
+function fmtShort(ts){
+  const d = new Date(ts * 1000);
+  return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+}
+
+/* =========================================================================
+   1. 配置（与 Python 版完全一致）
+   ========================================================================= */
+const DEFAULT_PREFIX = "mtyds/chat/v22";
+const CHANNELS = ["1", "2", "3", "4"];
+const CHANNEL_PASSWORDS = { "4": "130307" };
+const PRESENCE_TTL = 90;
+const PRESENCE_BEAT = 30;
+
+// 公共 broker 候选：顺序与 chat_bus_2.2.py 一致，连不上自动换下一个
+const BROKERS = [
+  "wss://broker.emqx.io:8084/mqtt",
+  "wss://broker-cn.emqx.io:8084/mqtt",
+  "wss://test.mosquitto.org:8081/mqtt",
+  "wss://broker.hivemq.com:8884/mqtt"
+];
+const CONNECT_TIMEOUT = 9000;
+const RETRY_DELAYS = [1, 2, 4, 8, 15, 30];
+
+const t_channel       = (p, c) => p + "/ch/" + c;
+const t_presence      = (p, id) => p + "/presence/" + id;
+const t_presence_all  = p => p + "/presence/+";
+const t_hist_req      = p => p + "/hist/req";
+const t_hist_inbox    = (p, id) => p + "/hist/" + id;
+
+/* =========================================================================
+   2. 加密层（PBKDF2 + HMAC-SHA256 keystream，密文格式与 Python 版一致）
+   ========================================================================= */
+const CRYPTO_OK = !!(window.crypto && window.crypto.subtle && window.isSecureContext);
+
+async function digestSha256(bytes){
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+}
+async function hmacSha256(key, data){
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, data));
+}
+/* 密钥：PBKDF2-HMAC-SHA256(密码, sha256("chat22|频道"), 100000 轮, 32 字节) */
+async function deriveKey(password, channel, iterations){
+  const rounds = iterations || 100000;
+  const salt = await digestSha256(te.encode("chat22|" + String(channel)));
+  const base = await crypto.subtle.importKey("raw", te.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: salt, iterations: rounds, hash: "SHA-256" }, base, 256);
+  return await crypto.subtle.importKey("raw", bits, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+}
+/* keystream：HMAC(key, nonce + 4 字节大端计数器)，计数器从 0 开始 */
+async function keystream(key, nonce, length){
+  const out = new Uint8Array(length);
+  let off = 0, counter = 0;
+  while (off < length){
+    const ctr = new Uint8Array(4);
+    new DataView(ctr.buffer).setUint32(0, counter, false);
+    const block = await hmacSha256(key, concatBytes(nonce, ctr));
+    const n = Math.min(block.length, length - off);
+    out.set(block.subarray(0, n), off);
+    off += n;
+    counter++;
+  }
+  return out;
+}
+async function seal(obj, key){
+  const inner = JSON.stringify(obj);
+  if (!key) return inner;
+  const raw = te.encode(inner);
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const ks = await keystream(key, nonce, raw.length);
+  const ct = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) ct[i] = raw[i] ^ ks[i];
+  const tag = (await hmacSha256(key, concatBytes(nonce, ct))).subarray(0, 16);
+  return JSON.stringify({ e: 1, n: b64encode(nonce), d: b64encode(ct), m: b64encode(tag) });
+}
+async function unseal(payload, key){
+  let outer;
+  try { outer = JSON.parse(payload); } catch (e) { return null; }
+  if (!outer || typeof outer !== "object" || Array.isArray(outer)) return null;
+  if (outer.e !== 1) return key ? null : outer;
+  if (!key) return null;
+  let nonce, ct, tag;
+  try { nonce = b64decode(outer.n); ct = b64decode(outer.d); tag = b64decode(outer.m); }
+  catch (e) { return null; }
+  const want = (await hmacSha256(key, concatBytes(nonce, ct))).subarray(0, 16);
+  if (!bytesEq(want, tag)) return null;
+  const ks = await keystream(key, nonce, ct.length);
+  const raw = new Uint8Array(ct.length);
+  for (let i = 0; i < ct.length; i++) raw[i] = ct[i] ^ ks[i];
+  try { return JSON.parse(td.decode(raw)); } catch (e) { return null; }
+}
+
+/* =========================================================================
+   3. MQTT 3.1.1 报文编解码（只做本程序用得到的几种）
+   ========================================================================= */
+function mqttVarint(n){
+  const out = [];
+  do {
+    let b = n % 128;
+    n = Math.floor(n / 128);
+    if (n > 0) b |= 0x80;
+    out.push(b);
+  } while (n > 0);
+  return Uint8Array.from(out);
+}
+function mqttStr(s){
+  const b = te.encode(s);
+  return concatBytes(Uint8Array.from([(b.length >> 8) & 255, b.length & 255]), b);
+}
+function mqttPacket(type, flags, body){
+  return concatBytes(Uint8Array.from([(type << 4) | flags]), mqttVarint(body.length), body);
+}
+function mqttConnect(clientId, keepalive){
+  const body = concatBytes(
+    mqttStr("MQTT"),                    // 协议名
+    Uint8Array.from([4]),               // 协议级别 4 = MQTT 3.1.1
+    Uint8Array.from([0x02]),            // clean session
+    Uint8Array.from([(keepalive >> 8) & 255, keepalive & 255]),
+    mqttStr(clientId)
+  );
+  return mqttPacket(1, 0, body);
+}
+function mqttSubscribe(pid, topic, qos){
+  return mqttPacket(8, 2, concatBytes(
+    Uint8Array.from([(pid >> 8) & 255, pid & 255]), mqttStr(topic), Uint8Array.from([qos || 0])));
+}
+function mqttUnsubscribe(pid, topic){
+  return mqttPacket(10, 2, concatBytes(
+    Uint8Array.from([(pid >> 8) & 255, pid & 255]), mqttStr(topic)));
+}
+function mqttPublish(topic, payloadStr, retain){
+  return mqttPacket(3, retain ? 1 : 0, concatBytes(mqttStr(topic), te.encode(payloadStr)));
+}
+function mqttPing(){ return mqttPacket(12, 0, new Uint8Array(0)); }
+
+function parsePackets(buf){
+  const out = [];
+  let i = 0;
+  while (buf.length - i >= 2){
+    const type = buf[i] >> 4;
+    const flags = buf[i] & 0x0F;
+    let mult = 1, len = 0, j = i + 1, ok = false;
+    for (;;){
+      if (j >= buf.length) return { out: out, rest: buf.subarray(i) };
+      const b = buf[j++];
+      len += (b & 127) * mult;
+      mult *= 128;
+      if (!(b & 128)) { ok = true; break; }
+      if (j - i > 5) return { out: out, rest: new Uint8Array(0) };
+    }
+    if (!ok) return { out: out, rest: buf.subarray(i) };
+    if (buf.length < j + len) return { out: out, rest: buf.subarray(i) };
+    out.push({ type: type, flags: flags, body: buf.subarray(j, j + len) });
+    i = j + len;
+  }
+  return { out: out, rest: buf.subarray(i) };
+}
+function decodePublish(body){
+  if (body.length < 2) return null;
+  const tlen = (body[0] << 8) | body[1];
+  if (body.length < 2 + tlen) return null;
+  return {
+    topic: td.decode(body.subarray(2, 2 + tlen)),
+    payload: td.decode(body.subarray(2 + tlen))
+  };
+}
+
+/* =========================================================================
+   4. 网络层（浏览器里没有后台线程，用 await + 定时器代替）
+   ========================================================================= */
+class ChatNet {
+  constructor(prefix){
+    this.prefix = prefix || DEFAULT_PREFIX;
+    this.clientId = "c" + randStr(9);
+    this.username = "用户" + randStr(4);
+    this.channel = "1";
+    this.keys = {};
+    this.presence = {};
+    this.log = [];
+    this.connected = false;
+    this.ready = false;
+    this.url = "";
+    this._lastBroker = "";
+    this._subs = [];
+    this._pid = 0;
+    this._buf = new Uint8Array(0);
+    this._ws = null;
+    this._stop = false;
+    this._warned = false;
+    this._timers = [];
+    this._closeResolve = null;
+    this._closePromise = null;
+    this.onEvent = function(){};
+  }
+
+  emit(kind){ this.onEvent(Array.prototype.slice.call(arguments)); }
+  logLine(line){
+    this.log.push(line);
+    if (this.log.length > 2000) this.log.splice(0, 500);
+  }
+  key(){ return this.keys[this.channel] || null; }
+  livePresence(){
+    const t = nowS();
+    const out = {};
+    for (const cid in this.presence){
+      if (t - this.presence[cid].t <= PRESENCE_TTL) out[cid] = this.presence[cid];
+    }
+    return out;
+  }
+  channelCounts(){
+    const counts = {};
+    CHANNELS.forEach(c => counts[c] = 0);
+    const live = this.livePresence();
+    for (const cid in live){
+      const c = live[cid].c;
+      if (c in counts) counts[c]++;
+    }
+    return counts;
+  }
+
+  /* ---------------- 连接管理 ---------------- */
+  start(){ this._stop = false; this._run(); }
+
+  async _run(){
+    let attempt = 0;
+    while (!this._stop){
+      const url = await this._connectAny();
+      if (!url){
+        const d = RETRY_DELAYS[Math.min(attempt, RETRY_DELAYS.length - 1)];
+        attempt++;
+        this.emit("status", "所有 broker 都连不上，" + d + " 秒后重试…", "bad");
+        await sleep(d * 1000);
+        continue;
+      }
+      attempt = 0;
+      await this._boot(url);
+      await this._waitClose();
+      this.ready = false;
+      this.connected = false;
+      this._ws = null;
+      this._clearTimers();
+      this.emit("close");
+      if (this._stop) break;
+      await sleep(1500);
+    }
+  }
+  async _connectAny(){
+    const order = [];
+    if (this._lastBroker) order.push(this._lastBroker);
+    BROKERS.forEach(b => { if (order.indexOf(b) < 0) order.push(b); });
+    for (const url of order){
+      if (this._stop) return null;
+      this.emit("status", "正在连接 " + url.split("//")[1].split("/")[0] + "…", "wait");
+      if (await this._connect(url)) return url;
+    }
+    return null;
+  }
+  _connect(url){
+    return new Promise(resolve => {
+      let settled = false;
+      let ws;
+      this._buf = new Uint8Array(0);   // 每个候选 broker 都从干净缓冲开始，避免上次残留污染 CONNACK
+      try { ws = new WebSocket(url, "mqtt"); }
+      catch (e) { resolve(false); return; }
+      ws.binaryType = "arraybuffer";
+      const timer = setTimeout(() => fail("建连超时"), CONNECT_TIMEOUT);
+
+      const finishClose = () => {
+        if (this._ws !== ws) return;
+        this.ready = false;
+        const r = this._closeResolve;
+        if (r) r();
+      };
+      const fail = why => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { ws.close(); } catch (e) {}
+        resolve(false);
+      };
+      ws.onerror = () => fail("websocket error");
+      ws.onclose = () => { if (!settled) fail("close"); else finishClose(); };
+      ws.onopen = () => {
+        try { ws.send(mqttConnect(this.clientId, 60)); }
+        catch (e) { fail("发送 CONNECT 失败"); }
+      };
+      ws.onmessage = ev => {
+        let data;
+        if (typeof ev.data === "string") data = te.encode(ev.data);
+        else data = new Uint8Array(ev.data);
+        this._buf = concatBytes(this._buf, data);
+        const parsed = parsePackets(this._buf);
+        this._buf = parsed.rest;
+        for (const p of parsed.out){
+          if (p.type === 2){
+            if (settled) continue;
+            if (p.body.length > 1 && p.body[1] !== 0){ fail("CONNACK 返回码 " + p.body[1]); return; }
+            settled = true;
+            clearTimeout(timer);
+            this._ws = ws;
+            this.url = url;
+            this._lastBroker = url;
+            this.ready = true;
+            this.connected = true;
+            this._closePromise = new Promise(r => { this._closeResolve = r; });
+            resolve(true);
+          } else if (p.type === 3){
+            this._onPublish(p.flags, p.body);
+          }
+        }
+      };
+    });
+  }
+  _waitClose(){ return this._closePromise ? this._closePromise : Promise.resolve(); }
+
+  _clearTimers(){
+    this._timers.forEach(t => clearInterval(t));
+    this._timers = [];
+  }
+  async _boot(url){
+    this._buf = new Uint8Array(0);
+    this.subscribe(t_presence_all(this.prefix));
+    this.subscribe(t_hist_inbox(this.prefix, this.clientId));
+    this.subscribe(t_channel(this.prefix, this.channel));
+    await this.publishPresence();
+    this.emit("ready", url);
+    await this.publishNotice(this.channel, "join", this.username + " 加入了频道");
+    this.requestHistory(this.channel);
+
+    this._clearTimers();
+    this._timers.push(setInterval(() => {
+      if (this.ready) this._rawSend(mqttPing());
+    }, 25000));
+    this._timers.push(setInterval(async () => {
+      if (!this.ready) return;
+      await this.publishPresence();
+      this._sweepPresence();
+    }, PRESENCE_BEAT * 1000));
+    this._timers.push(setInterval(() => this._sweepPresence(), 5000));
+  }
+  _sweepPresence(){
+    const t = nowS();
+    let changed = false;
+    for (const cid in this.presence){
+      if (t - this.presence[cid].t > PRESENCE_TTL){ delete this.presence[cid]; changed = true; }
+    }
+    if (changed) this.emit("presence");
+  }
+
+  /* ---------------- 收发 ---------------- */
+  _nextPid(){
+    this._pid = (this._pid + 1) % 65535;
+    return this._pid || 1;
+  }
+  _rawSend(bytes){
+    if (!this.ready || !this._ws) return false;
+    try { this._ws.send(bytes); return true; } catch (e) { return false; }
+  }
+  subscribe(topic){
+    topic = (topic || "").trim();
+    if (!topic) return false;
+    if (this._subs.indexOf(topic) < 0) this._subs.push(topic);
+    return this._rawSend(mqttSubscribe(this._nextPid(), topic, 0));
+  }
+  unsubscribe(topic){
+    const i = this._subs.indexOf(topic);
+    if (i >= 0) this._subs.splice(i, 1);
+    return this._rawSend(mqttUnsubscribe(this._nextPid(), topic));
+  }
+  publish(topic, payload, retain){
+    return this._rawSend(mqttPublish(topic, payload, !!retain));
+  }
+  async _onPublish(flags, body){
+    const got = decodePublish(body);
+    if (!got) return;
+    const retained = !!(flags & 1);
+    try { await this._onMessage(got.topic, got.payload, retained); }
+    catch (e) { console.warn("消息处理出错", e); }
+  }
+  async _onMessage(topic, payload, retained){
+    if (topic.indexOf(this.prefix + "/presence/") === 0) this._onPresence(topic, payload);
+    else if (topic.indexOf(this.prefix + "/hist/") === 0) await this._onHistory(payload);
+    else if (topic.indexOf(this.prefix + "/ch/") === 0) await this._onChannel(topic, payload);
+  }
+  _onPresence(topic, payload){
+    const cid = topic.slice(topic.lastIndexOf("/") + 1);
+    if (cid === this.clientId) return;
+    if (!payload){
+      if (this.presence[cid]) { delete this.presence[cid]; this.emit("presence"); }
+      return;
+    }
+    let data;
+    try { data = JSON.parse(payload); } catch (e) { return; }
+    if (!data || typeof data !== "object") return;
+    this.presence[cid] = {
+      u: data.u || cid,
+      c: String(data.c === undefined || data.c === null ? "?" : data.c),
+      t: parseFloat(data.t) || nowS()
+    };
+    this.emit("presence");
+  }
+  async _onHistory(payload){
+    let data;
+    try { data = JSON.parse(payload); } catch (e) { return; }
+    if (!data || typeof data !== "object" || data.c !== this.channel) return;
+    if (data.p === undefined){
+      this.emit("history_start", this.channel, parseInt(data.n, 10) || 0);
+      return;
+    }
+    const inner = await unseal(data.p || "", this.key());
+    if (!inner || inner.k !== "msg") return;
+    const ts = parseFloat(inner.t) || nowS();
+    const user = inner.u || "未知用户";
+    const text = inner.x || "";
+    this.logLine("[" + fmtFull(ts) + "] [" + this.channel + "] " + user + ": " + text);
+    this.emit("history", this.channel, user, text, ts);
+  }
+  async _onChannel(topic, payload){
+    const channel = topic.slice(topic.lastIndexOf("/") + 1);
+    if (channel !== this.channel) return;
+    const inner = await unseal(payload, this.key());
+    if (!inner){
+      if (!this._warned){
+        this._warned = true;
+        this.emit("warn", "有消息解不开：频道 " + channel + " 的密码可能不对，或对方设了别的密码");
+      }
+      return;
+    }
+    const kind = inner.k;
+    const ts = parseFloat(inner.t) || nowS();
+    const user = inner.u || "未知用户";
+    const text = inner.x || "";
+    if (kind === "msg"){
+      this.logLine("[" + fmtFull(ts) + "] [" + channel + "] " + user + ": " + text);
+      this.emit("msg", channel, user, text, ts);
+    } else if (kind === "join" || kind === "leave" || kind === "rename"){
+      if (user === this.username) return;
+      this.logLine("[" + fmtFull(ts) + "] [系统] " + text);
+      this.emit("notice", channel, text, ts);
+    }
+  }
+
+  /* ---------------- 发布 ---------------- */
+  async publishPresence(){
+    return this.publish(t_presence(this.prefix, this.clientId),
+      JSON.stringify({ u: this.username, c: this.channel, t: nowS(), v: "chat2.2" }), true);
+  }
+  async publishNotice(channel, kind, text){
+    const payload = await seal({ k: kind, u: this.username, t: nowS(), x: text },
+                              this.keys[channel] || null);
+    return this.publish(t_channel(this.prefix, channel), payload, false);
+  }
+  requestHistory(channel){
+    return this.publish(t_hist_req(this.prefix),
+      JSON.stringify({ c: channel, id: this.clientId }), false);
+  }
+
+  /* ---------------- 对外命令 ---------------- */
+  async send(text){
+    if ((this.channel in CHANNEL_PASSWORDS) && !this.key()){
+      this.emit("error", "频道 " + this.channel + " 需要密码，先切过去输一次密码");
+      return;
+    }
+    const payload = await seal({ k: "msg", u: this.username, t: nowS(), x: text }, this.key());
+    const ok = this.publish(t_channel(this.prefix, this.channel), payload, false);
+    this.emit(ok ? "sent" : "send_fail", text);
+  }
+
+  async join(channel, password){
+    password = password || "";
+    if (CHANNELS.indexOf(channel) < 0){
+      this.emit("error", "频道 " + channel + " 不存在（只有 1/2/3/4）");
+      return;
+    }
+    let key = null;
+    if (channel in CHANNEL_PASSWORDS){
+      if (!CRYPTO_OK){
+        this.emit("error", "当前环境不支持 Web Crypto，频道 " + channel + " 无法加密");
+        return;
+      }
+      if (!password){ this.emit("need_password", channel); return; }
+      try { key = await deriveKey(password, channel); }
+      catch (e){ this.emit("error", "密钥派生失败：" + e.message); return; }
+    }
+    if (channel === this.channel){
+      if (channel in CHANNEL_PASSWORDS){
+        this.keys[channel] = key;
+        this.emit("notice", channel, "已在频道 " + channel + "，密码已更新", nowS());
+      }
+      this.emit("joined", channel);
+      return;
+    }
+    const old = this.channel;
+    await this.publishNotice(old, "leave", this.username + " 离开了频道");
+    this.unsubscribe(t_channel(this.prefix, old));
+
+    this.channel = channel;
+    this.keys[channel] = key;
+    this._warned = false;
+    this.subscribe(t_channel(this.prefix, channel));
+    await this.publishPresence();
+    await this.publishNotice(channel, "join", this.username + " 加入了频道");
+    this.requestHistory(channel);
+    this.logLine("[" + fmtFull(nowS()) + "] [频道切换] 从频道 " + old + " 切换到 " + channel);
+    this.emit("joined", channel);
+  }
+
+  async rename(name){
+    name = (name || "").trim();
+    if (!name){ this.emit("error", "用户名不能为空"); return; }
+    const old = this.username;
+    this.username = name;
+    await this.publishPresence();
+    await this.publishNotice(this.channel, "rename", old + " 改名为 " + name);
+    this.logLine("[" + fmtFull(nowS()) + "] [系统] " + old + " 改名为 " + name);
+    this.emit("renamed", name);
+  }
+
+  async quit(){
+    this._stop = true;
+    this._clearTimers();
+    try {
+      await this.publishNotice(this.channel, "leave", this.username + " 离开了频道");
+      this.publish(t_presence(this.prefix, this.clientId), "", true);
+      await sleep(300);
+    } catch (e) {}
+    try { if (this._ws) this._ws.close(); } catch (e) {}
+    this.ready = false;
+    this.connected = false;
+    this.emit("bye");
+  }
+
+  saveText(){
+    if (!this.log.length) return null;
+    return "=== 聊天记录 ===\n" +
+      "保存时间: " + fmtFull(nowS()) + "\n" +
+      "broker: " + this.url + "\n" +
+      "主题前缀: " + this.prefix + "\n" +
+      "当前用户: " + this.username + "\n" +
+      "当前频道: " + this.channel + "\n" +
+      "==============================\n\n" +
+      this.log.join("\n") + "\n";
+  }
+}
+
+/* =========================================================================
+   5. 配色（与版本索引页、更新日志页同一套设计语言）
+   ========================================================================= */
+const NICK_COLORS = ["#7dd3fc", "#5eead4", "#a78bfa", "#f472b6",
+                     "#fbbf24", "#fb923c", "#4ade80", "#93c5fd"];
+
+function nickColor(name){
+  let h = 0;
+  for (const ch of name) h = (h * 131 + ch.codePointAt(0)) & 0x7FFFFFFF;
+  return NICK_COLORS[h % NICK_COLORS.length];
+}
+
+/* =========================================================================
+   6. 界面
+   ========================================================================= */
+const $ = sel => document.querySelector(sel);
+const el = {
+  dot: $("#dot"), status: $("#status"), room: $("#room"), nick: $("#nick"),
+  channels: $("#channels"), roster: $("#roster"), msgs: $("#msgs"), empty: $("#empty"),
+  inp: $("#inp"), send: $("#send"), toast: $("#toast"), hint: $("#hint"),
+  overlay: $("#overlay"), mtitle: $("#mtitle"), msub: $("#msub"), mfield: $("#mfield"),
+  mok: $("#mok"), mcancel: $("#mcancel"), bye: $("#bye"), byetext: $("#byetext"),
+  byebtn: $("#byebtn")
+};
+
+const state = {
+  messages: [],
+  modal: null,
+  statusKind: "wait",
+  toastUntil: 0,
+  atBottom: true,
+  fileHintShown: false
+};
+
+const net = new ChatNet(DEFAULT_PREFIX);
+
+/* ---------------- 状态栏 / 提示 ---------------- */
+function setStatus(text, kind){
+  el.status.textContent = text;
+  state.statusKind = kind || "wait";
+  el.dot.className = "dot" + (kind === "ok" ? " ok" : kind === "bad" ? " bad" : "");
+}
+function toast(text, seconds){
+  el.toast.textContent = text;
+  el.toast.classList.add("show");
+  state.toastUntil = Date.now() + (seconds || 3) * 1000;
+}
+setInterval(() => {
+  if (state.toastUntil && Date.now() > state.toastUntil){
+    el.toast.classList.remove("show");
+    state.toastUntil = 0;
+  }
+}, 300);
+
+function updateHint(){
+  if (!CRYPTO_OK){
+    el.hint.className = "warn";
+    el.hint.textContent = "当前环境不支持 Web Crypto（需 https 或本地文件打开），频道 "
+      + Object.keys(CHANNEL_PASSWORDS).join("/") + " 无法加密";
+    return;
+  }
+  el.hint.className = "";
+  el.hint.textContent = "前缀 " + net.prefix + " · 客户端 " + net.clientId +
+    " · Ctrl+1~4 切频道 · Ctrl+S 保存记录";
+}
+
+/* ---------------- 消息气泡 ----------------
+   一条消息 = 一个 .msg 容器（.me 靠右 / .other 靠左）+ 一行 meta（昵称+时间）+ 一个气泡。
+   系统提示 = 居中胶囊 .sys。正文交给 CSS 折行，中文避头点由浏览器按 CJK 断行规则处理。 */
+function buildMessageNode(m){
+  if (m.kind === "notice"){
+    const sys = document.createElement("div");
+    sys.className = "sys";
+    sys.textContent = "· " + m.text;
+    return sys;
+  }
+  const own = m.user === net.username;
+  const wrap = document.createElement("div");
+  wrap.className = "msg " + (own ? "me" : "other");
+
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  const who = document.createElement("span");
+  who.className = "who";
+  who.textContent = m.user + (own ? "（我）" : "");
+  who.style.color = own ? "#5eead4" : nickColor(m.user);
+  const time = document.createElement("span");
+  time.className = "time";
+  time.textContent = fmtShort(m.ts);
+  meta.appendChild(who);
+  meta.appendChild(time);
+  if (m.kind === "history"){
+    const flag = document.createElement("span");
+    flag.className = "flag";
+    flag.textContent = "历史";
+    meta.appendChild(flag);
+  }
+
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+  bubble.textContent = m.text;
+
+  wrap.appendChild(meta);
+  wrap.appendChild(bubble);
+  return wrap;
+}
+
+function scrollToBottom(){ el.msgs.scrollTop = el.msgs.scrollHeight; }
+
+function clearMessages(){
+  state.messages.length = 0;
+  for (const c of Array.from(el.msgs.children)){
+    if (c !== el.empty) c.remove();
+  }
+  el.empty.style.display = "block";
+}
+
+function addMessage(kind, ch, user, text, ts){
+  const m = { kind: kind, ch: ch, user: user, text: text, ts: ts };
+  state.messages.push(m);
+  el.msgs.appendChild(buildMessageNode(m));
+  el.empty.style.display = "none";
+  // 上限 800 条：超出时从数组和 DOM 里一起丢掉最早的
+  while (state.messages.length > 800){
+    state.messages.shift();
+    const first = el.msgs.querySelector(".msg, .sys");
+    if (first) first.remove(); else break;
+  }
+  if (state.atBottom) scrollToBottom();
+}
+
+/* ---------------- 侧栏 ---------------- */
+function renderChannels(){
+  const counts = net.channelCounts();
+  el.channels.innerHTML = "";
+  CHANNELS.forEach(ch => {
+    const div = document.createElement("div");
+    div.className = "ch" + (ch === net.channel ? " active" : "");
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = "频道 " + ch;
+    const meta = document.createElement("span");
+    meta.className = "meta";
+    meta.textContent = (ch in CHANNEL_PASSWORDS ? "加密 · " : "") + (counts[ch] || 0) + " 人";
+    div.appendChild(name);
+    div.appendChild(meta);
+    div.addEventListener("click", () => joinChannel(ch));
+    el.channels.appendChild(div);
+  });
+}
+function renderRoster(){
+  const live = net.livePresence();
+  const rows = [{ name: "我  " + net.username, ch: net.channel, me: true }];
+  Object.keys(live).map(k => live[k])
+    .sort((a, b) => a.c === b.c ? (a.u < b.u ? -1 : a.u > b.u ? 1 : 0)
+                               : (a.c < b.c ? -1 : a.c > b.c ? 1 : 0))
+    .forEach(p => rows.push({ name: p.u, ch: p.c, me: false }));
+  el.roster.innerHTML = "";
+  for (const row of rows){
+    const div = document.createElement("div");
+    div.className = "ro" + (row.me ? " me" : "");
+    const b = document.createElement("span"); b.className = "b"; b.textContent = "·";
+    const n = document.createElement("span"); n.className = "n";
+    n.textContent = Array.from(row.name).slice(0, 14).join("");
+    const tag = document.createElement("span"); tag.className = "tag";
+    tag.textContent = row.ch === "-" ? "[机器人]" : "[" + row.ch + "]";
+    div.append(b, n, tag);
+    el.roster.appendChild(div);
+  }
+  el.room.textContent = "频道 " + net.channel;
+  el.nick.textContent = net.username + "  ▾";
+}
+function renderSidebar(){ renderChannels(); renderRoster(); }
+
+/* ---------------- 弹窗 ---------------- */
+function openModal(modal){
+  state.modal = modal;
+  el.overlay.classList.add("show");
+  if (modal.kind === "password"){
+    el.mtitle.textContent = "频道 " + modal.channel + " 需要密码";
+    el.msub.textContent = "密码只用来派生加密密钥，不会发给任何人";
+    el.mfield.type = "password";
+  } else {
+    el.mtitle.textContent = "修改昵称";
+    el.msub.textContent = "回车确认 · Esc 取消";
+    el.mfield.type = "text";
+  }
+  el.mfield.value = modal.text || "";
+  setTimeout(() => { el.mfield.focus(); el.mfield.select(); }, 0);
+}
+function closeModal(){
+  state.modal = null;
+  el.overlay.classList.remove("show");
+  el.inp.focus();
+}
+function confirmModal(){
+  const m = state.modal;
+  if (!m) return;
+  const text = (el.mfield.value || "").trim();
+  if (m.kind === "password"){
+    if (text) net.join(m.channel, text);
+  } else if (m.kind === "rename"){
+    if (text) net.rename(text);
+  }
+  closeModal();
+}
+el.mok.addEventListener("click", confirmModal);
+el.mcancel.addEventListener("click", closeModal);
+el.overlay.addEventListener("click", ev => { if (ev.target === el.overlay) closeModal(); });
+
+/* ---------------- 操作 ---------------- */
+function joinChannel(ch){
+  if (ch === net.channel && !(ch in CHANNEL_PASSWORDS)) return;
+  if ((ch in CHANNEL_PASSWORDS) && ch !== net.channel){
+    openModal({ kind: "password", channel: ch, text: "" });
+    return;
+  }
+  net.join(ch);
+}
+function updateSendBtn(){
+  el.send.classList.toggle("on", !!el.inp.value.trim());
+}
+function sendInput(){
+  const text = el.inp.value.trim();
+  if (!text) return;
+  el.inp.value = "";
+  updateSendBtn();
+  net.send(text);
+}
+el.send.addEventListener("click", sendInput);
+el.inp.addEventListener("input", updateSendBtn);
+el.nick.addEventListener("click", () => openModal({ kind: "rename", text: net.username }));
+
+el.msgs.addEventListener("scroll", () => {
+  state.atBottom = (el.msgs.scrollHeight - el.msgs.scrollTop - el.msgs.clientHeight) < 28;
+});
+
+document.querySelectorAll("#footbtns button").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const act = btn.dataset.act;
+    if (act === "save") saveRecords();
+    else if (act === "rename") openModal({ kind: "rename", text: net.username });
+    else if (act === "quit") quitApp();
+  });
+});
+
+function saveRecords(){
+  const text = net.saveText();
+  if (!text){ toast("没有可保存的记录"); return; }
+  const blob = new Blob(["\ufeff" + text], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  const d = new Date();
+  a.href = url;
+  a.download = "chat_history_" + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) +
+               "_" + pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds()) + ".txt";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  toast("已保存 " + a.download);
+}
+function quitApp(){
+  el.byetext.textContent = "正在断开连接…";
+  el.bye.classList.add("show");
+  net.quit().then(() => {
+    el.byetext.textContent = "已断开聊天连接（网页无法关闭标签页，刷新即可重新连接）";
+  });
+}
+el.byebtn.addEventListener("click", () => location.reload());
+
+/* ---------------- 键盘 ---------------- */
+document.addEventListener("keydown", ev => {
+  if (state.modal){
+    if (ev.key === "Escape"){ ev.preventDefault(); closeModal(); }
+    else if (ev.key === "Enter"){ ev.preventDefault(); confirmModal(); }
+    return;
+  }
+  const inInput = ev.target === el.inp;
+  if (ev.ctrlKey && !ev.altKey && !ev.metaKey){
+    if (ev.key >= "1" && ev.key <= "4"){
+      ev.preventDefault();
+      joinChannel(ev.key);
+      return;
+    }
+    if (ev.key.toLowerCase() === "s"){
+      ev.preventDefault();
+      saveRecords();
+      return;
+    }
+  }
+  if (!inInput) return;
+  if (ev.key === "Enter" && !ev.isComposing && ev.keyCode !== 229){
+    ev.preventDefault();
+    sendInput();
+  } else if (ev.key === "Escape"){
+    el.inp.value = "";
+    updateSendBtn();
+  }
+});
+
+/* ---------------- 网络事件 ---------------- */
+net.onEvent = function(evt){
+  const kind = evt[0];
+  switch (kind){
+    case "status":
+      setStatus(evt[1], evt[2]);
+      // 用 file:// 打开时个别浏览器会拦 wss，连不上就给一句可操作的提示（只提示一次）
+      if (evt[2] === "bad" && !state.fileHintShown && location.protocol === "file:"){
+        state.fileHintShown = true;
+        toast("连不上公共 broker：检查网络，或用本地 http(s) 方式打开本文件", 8);
+      }
+      break;
+    case "ready":
+      setStatus("已连接 " + evt[1].split("//").pop().split("/")[0], "ok");
+      break;
+    case "close":
+      setStatus("连接断开，正在重连…", "bad");
+      break;
+    case "msg":
+      addMessage("msg", evt[1], evt[2], evt[3], evt[4]);
+      break;
+    case "history":
+      addMessage("history", evt[1], evt[2], evt[3], evt[4]);
+      break;
+    case "history_start":
+      if (evt[2]) addMessage("notice", evt[1], "",
+        "频道 " + evt[1] + " 的历史记录（" + evt[2] + " 条）", nowS());
+      break;
+    case "notice":
+      addMessage("notice", evt[1], "", evt[2], evt[3]);
+      break;
+    case "warn":
+    case "error":
+      toast(evt[1]);
+      break;
+    case "need_password":
+      openModal({ kind: "password", channel: evt[1], text: "" });
+      break;
+    case "renamed":
+      toast("昵称已改为 " + evt[1]);
+      renderSidebar();
+      break;
+    case "joined":
+      toast("已切换到频道 " + evt[1]);
+      state.atBottom = true;
+      scrollToBottom();
+      renderSidebar();
+      break;
+    case "send_fail":
+      toast("发送失败：当前未连接");
+      break;
+    case "presence":
+      renderRoster();
+      renderChannels();
+      break;
+    case "bye":
+      break;
+  }
+};
+
+/* ---------------- 启动 ---------------- */
+function seedDemo(){
+  const t = nowS();
+  setStatus("已连接 broker.emqx.io:8084", "ok");
+  clearMessages();
+  addMessage("notice", "1", "", "频道 1 的历史记录（3 条）", t - 120);
+  addMessage("history", "1", "乙", "昨天的更新有人试了吗？", t - 110);
+  addMessage("history", "1", "甲", "试了，联机确实不用开服务器了。", t - 100);
+  addMessage("msg", "1", "丙", "这条是长消息，用来看看气泡里的中文折行有没有问题：" +
+    "公共 MQTT 只负责转发，对局数据（球的位置、血量）仍然是两端 WebRTC 直连，" +
+    "所以延迟和以前一样，服务器只承担很小的信令流量。", t - 40);
+  addMessage("msg", "1", "甲", "嗯，而且频道 4 现在是真加密了。", t - 20);
+  addMessage("notice", "1", "", "丁 加入了频道", t - 5);
+  addMessage("msg", "1", "乙", "Ctrl+V 能粘贴，输入法也正常 😀", t);
+  net.presence = {
+    cA: { u: "乙", c: "1", t: t },
+    cB: { u: "丙", c: "1", t: t - 3 },
+    cC: { u: "丁", c: "4", t: t - 8 },
+    cD: { u: "历史机器人", c: "-", t: t - 1 }
+  };
+  renderSidebar();
+  toast("演示模式：以上都是示例消息", 999);
+}
+
+(function boot(){
+  renderSidebar();
+  updateHint();
+  updateSendBtn();
+  setStatus("正在连接公共 MQTT…", "wait");
+  el.inp.focus();
+  if (/[?&]demo\b/.test(location.search)){
+    seedDemo();
+    return;
+  }
+  net.start();
+  setInterval(renderSidebar, 5000);
+})();
+</script>
+</body>
+</html>

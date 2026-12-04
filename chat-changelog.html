@@ -33,12 +33,30 @@
 <main>
   <header>
     <h1>聊天室（网页版）更新日志</h1>
-    <p>记录当前目录中从 v1.0.0 起的版本文件及主要变化。各版本均可点击打开；网页版与 <code>python/chat_client_12345_UI_2.2.py</code> 共用同一套 MQTT 主题与加密算法，两端可互相收发。</p>
+    <p>记录当前目录中从 v1.0.0 到 v1.0.1 的版本文件及主要变化。各版本均可点击打开；网页版与 <code>python/chat_client_12345_UI_2.2.py</code> 共用同一套 MQTT 主题与加密算法，两端可互相收发。</p>
   </header>
 
   <section class="timeline" aria-label="版本更新记录">
     <article>
-      <div class="version"><h2>v1.0.0</h2><span class="badge">最新版</span></div>
+      <div class="version"><h2>v1.0.1</h2><span class="badge">最新版</span></div>
+      <ul>
+        <li>视觉改版：整套换成与版本索引页、更新日志页同一套设计语言——深蓝径向渐变背景、顶栏渐变标题（玉青 → 天蓝 → 紫）、半透明毛玻璃面板、药丸形频道项与按钮、圆角输入框与渐变发送键。</li>
+        <li>消息从「逐行绘制」改成气泡：自己的消息靠右、玉青→天蓝渐变气泡并加「（我）」；别人的靠左、半透明气泡；系统提示居中虚线胶囊；历史消息在昵称后加「历史」小标签。</li>
+        <li>正文折行改由 CSS 负责（<code>overflow-wrap</code> + CJK 断行规则），因此 v1.0.0 的 <code>wrapText</code> / <code>hangPunct</code>（canvas 逐字测量 + 避头点）整体移除；与 Python 版的行式排版不再逐行对齐，但聊天内容与协议完全不受影响。</li>
+        <li>输入区：42px 胶囊输入框，聚焦时青绿描边加外光晕；发送键空输入为灰色、有内容时变渐变高亮；占位文字改为「说点什么…」。</li>
+        <li>侧栏：频道项改为圆角胶囊，激活态青绿描边 + 淡青底，人数与「加密」标记同色系；在线名册悬浮细滚动条；底部长条按钮改为药丸。</li>
+        <li>顶栏：状态圆点加同色辉光，频道改为天蓝描边胶囊，昵称改为可点药丸（悬停变青绿）。</li>
+        <li>弹窗与退出遮罩改为毛玻璃 + 18px 圆角，密码框/改名框与主输入框同款胶囊。</li>
+        <li>消息上限 800 条的处理改为「数组与 DOM 同步裁剪」，不再整块重建，长会话下更稳。</li>
+        <li>新增 <code>clearMessages()</code>，修掉演示模式（<code>?demo</code>）只清数组不清 DOM、示例消息会叠在旧消息后面的问题。</li>
+        <li>网络层与加密层零改动：与 v1.0.0 逐字节比对了工具/配置/加密/MQTT/网络共 21,064 个字符，完全相同；CONNECT/PUBLISH 等报文与 Python 版互通不受影响。</li>
+        <li>校验：抽出 <code>&lt;script&gt;</code> 交 node --check 通过；最小 DOM 桩跑通 16 类网络事件、900 条消息洪水（数组与 DOM 节点数均为 800）、演示模式；本轮改动后同步脚本照常生成 Pages 三件套。</li>
+      </ul>
+      <a class="file" href="./chat-v1.0.1.html">打开 聊天室v1.0.1.html</a>
+    </article>
+
+    <article>
+      <div class="version"><h2>v1.0.0</h2><span class="badge">上一版本</span></div>
       <ul>
         <li>首个网页版：把 <code>chat_client_12345_UI_2.2.py</code>（pygame 窗口版）整体移植成自包含单文件网页，HTML + CSS + 原生 JS，无依赖、无构建，双击 <code>聊天室v1.0.0.html</code> 即可使用。</li>
         <li>网络层照搬 <code>chat_bus_2.2.py</code> 的 MQTT 3.1.1 over WebSocket：同样 4 个公共 broker 候选（broker.emqx.io → broker-cn.emqx.io → test.mosquitto → hivemq），连不上自动换下一个，全部失败按 1/2/4/8/15/30 秒退避重试，断线后 1.5 秒重连并自动补订阅。</li>
