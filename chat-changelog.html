@@ -5,27 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>聊天室（网页版）更新日志</title>
 <style>
-  :root{color-scheme:light;--bg:#f2f5fa;--card:#fff;--text:#1c2738;--sub:#68778d;--blue:#1769e0;--line:#e3e9f2}
+  :root{color-scheme:dark;--bg:#0b1020;--card:rgba(255,255,255,.045);--text:#dfe7f5;--sub:#93a1b3;--line:rgba(255,255,255,.10);--accent:#5eead4;--accent2:#7dd3fc}
   *{box-sizing:border-box}
-  body{margin:0;padding:28px 16px 48px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text)}
+  body{margin:0;padding:28px 16px 48px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:radial-gradient(circle at 50% 0%,#16213e 0%,#0b1020 55%,#06080f 100%);background-attachment:fixed;color:var(--text)}
   main{max-width:880px;margin:0 auto}
-  header{padding:26px 28px;border-radius:18px;background:linear-gradient(140deg,#1b6cf2,#0d4fb8);color:#fff;box-shadow:0 8px 24px #174c9b24}
+  header{padding:26px 28px;border-radius:18px;background:linear-gradient(140deg,#4c63ff,#2747c6);color:#fff;box-shadow:0 8px 24px #2848a140}
   h1{margin:0;font-size:25px}
-  header p{margin:9px 0 0;color:#e5efff;font-size:14px;line-height:1.7}
+  header p{margin:9px 0 0;color:#dfe4ff;font-size:14px;line-height:1.7}
   .timeline{position:relative;margin:24px 0 0;padding-left:25px}
-  .timeline:before{content:"";position:absolute;top:10px;bottom:10px;left:7px;width:2px;background:#d6e2f2}
-  article{position:relative;margin:0 0 14px;padding:18px 20px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 2px 8px #1c27380a}
-  article:before{content:"";position:absolute;left:-24px;top:23px;width:10px;height:10px;border:3px solid var(--bg);border-radius:50%;background:var(--blue)}
+  .timeline:before{content:"";position:absolute;top:10px;bottom:10px;left:7px;width:2px;background:rgba(255,255,255,.12)}
+  article{position:relative;margin:0 0 14px;padding:18px 20px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 2px 8px #00000045}
+  article:before{content:"";position:absolute;left:-24px;top:23px;width:10px;height:10px;border:3px solid #0b1020;border-radius:50%;background:var(--accent)}
   .version{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:8px}
-  h2{margin:0;font-size:17px}
-  .badge{padding:3px 8px;border-radius:20px;background:#eaf2ff;color:#1558ba;font-size:11px;font-weight:600}
-  .badge.alpha{background:#fff4df;color:#9a5b00}
-  ul{margin:0;padding-left:20px;color:#35445b;font-size:14px;line-height:1.75}
+  h2{margin:0;font-size:17px;color:#eaf2ff}
+  .badge{padding:3px 8px;border-radius:20px;background:rgba(94,234,212,.16);color:#5eead4;border:1px solid rgba(94,234,212,.35);font-size:11px;font-weight:600}
+  .badge.alpha{background:rgba(251,191,36,.16);color:#fbbf24;border-color:rgba(251,191,36,.35)}
+  ul{margin:0;padding-left:20px;color:#b6c2d1;font-size:14px;line-height:1.75}
   li+li{margin-top:3px}
-  .file{display:inline-block;margin-top:10px;color:var(--blue);font-size:12px;text-decoration:none;overflow-wrap:anywhere}
+  .file{display:inline-block;margin-top:10px;color:var(--accent2);font-size:12px;text-decoration:none;overflow-wrap:anywhere}
   .file:hover{text-decoration:underline}
-  .note{margin-top:20px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--sub);font-size:12px;line-height:1.7}
-  code{padding:1px 5px;border-radius:4px;background:#eef3fb;font-size:12px}
+  .note{margin-top:20px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.03);color:var(--sub);font-size:12px;line-height:1.7}
+  code{padding:1px 5px;border-radius:4px;background:rgba(94,234,212,.12);color:#7dd3fc;font-size:12px}
   @media(max-width:560px){body{padding:16px 12px 30px}header{padding:22px 20px}h1{font-size:21px}article{padding:16px}}
 </style>
 </head>
@@ -51,6 +51,7 @@
         <li>新增 <code>?demo</code> 参数：在地址栏加 <code>?demo</code> 打开可看到示例消息与假名册，用来检查排版，不联网。</li>
         <li>提示条会显示主题前缀、客户端 ID 和快捷键；若浏览器不支持 Web Crypto（非 https 且非本地文件打开），提示条转红字并拒绝加入加密频道；若用 file:// 双击打开后四个 broker 全连不上，会额外提示改用本地 http(s) 方式打开。</li>
         <li>校验：抽出 <code>&lt;script&gt;</code> 交 node --check 通过；CONNECT/SUBSCRIBE/UNSUBSCRIBE/PUBLISH/PUBLISH(retain)/长报文/PINGREQ 共 9 项与 <code>chat_bus_2.2.py</code> 的打包结果逐字节一致；字节流粘包/半包解析正常；加密双向互通验证通过。</li>
+        <li>本页（版本索引）与更新日志页改用与小球竞技场、化学实验室同一套设计语言：深蓝径向背景、渐变标题、半透明卡片、药丸形入口按钮。</li>
       </ul>
       <a class="file" href="./chat-v1.0.0.html">打开 聊天室v1.0.0.html</a>
     </article>

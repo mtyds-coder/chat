@@ -8,49 +8,45 @@
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
     min-height: 100vh; padding: 28px 18px 60px;
-    background: radial-gradient(circle at 50% 0%, #16202c 0%, #101319 60%, #0b0e13 100%);
-    color: #e4ecf5; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    background: radial-gradient(circle at 50% 0%, #16213e 0%, #0b1020 55%, #06080f 100%);
+    color: #dfe7f5; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
       "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   }
   .wrap { max-width: 980px; margin: 0 auto; }
   h1 { font-size: 26px; font-weight: 800; letter-spacing: 3px; text-align: center; margin-bottom: 8px;
-       background: linear-gradient(90deg,#3ec8ff,#6ee7b7,#ffb040);
+       background: linear-gradient(90deg,#5eead4,#7dd3fc,#a78bfa);
        -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .sub { text-align: center; color: #8796a8; font-size: 13px; margin-bottom: 8px; }
-  .tip { text-align: center; color: #6c7987; font-size: 12px; margin-bottom: 26px; line-height: 1.8; }
-  .tip code { padding: 1px 5px; border-radius: 4px; background: #1c2430; color: #9fd4ff; font-size: 11px; }
+  .sub { text-align: center; color: #7f8b9c; font-size: 13px; margin-bottom: 26px; line-height: 1.9; }
+  .sub code { padding: 1px 5px; border-radius: 4px; background: rgba(94,234,212,.12); color: #7dd3fc; font-size: 12px; }
   .top { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-bottom: 30px; }
   .top a {
     padding: 11px 22px; border-radius: 24px; font-size: 13px; font-weight: 700; text-decoration: none;
-    color: #0a141e; background: linear-gradient(180deg,#5fd4ff,#2fb4e6);
-    box-shadow: 0 6px 18px rgba(62,200,255,.22);
+    color: #04121a; background: linear-gradient(180deg,#6ee7db,#38bdf8);
+    box-shadow: 0 6px 18px rgba(56,189,248,.25);
   }
-  .top a.ghost { background: #1f2631; color: #9fd8ff; border: 1px solid #2c3644; box-shadow: none; }
+  .top a.ghost { background: rgba(255,255,255,.06); color: #cfe6ff; border: 1px solid rgba(255,255,255,.18); box-shadow: none; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(228px, 1fr)); gap: 12px; }
   .card {
     display: block; padding: 14px 16px; border-radius: 14px; text-decoration: none;
-    background: #181d26; border: 1px solid #2c3644; box-shadow: 0 2px 8px rgba(0,0,0,.25);
-    transition: transform .12s ease, border-color .12s ease, box-shadow .12s ease;
+    background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.10);
+    transition: transform .12s ease, border-color .12s ease, background .12s ease;
   }
-  .card:active, .card:hover { transform: translateY(-2px); border-color: #3ec8ff; box-shadow: 0 8px 22px rgba(62,200,255,.12); }
-  .v { font-size: 15px; font-weight: 800; color: #e4ecf5; margin-bottom: 6px; }
-  .d { font-size: 12px; color: #9aa8b8; line-height: 1.65; min-height: 34px; }
-  .m { font-size: 11px; color: #6c7987; margin-top: 8px; }
+  .card:active, .card:hover { transform: translateY(-2px); border-color: rgba(94,234,212,.55); background: rgba(94,234,212,.07); }
+  .v { font-size: 15px; font-weight: 800; color: #eaf2ff; margin-bottom: 6px; }
+  .d { font-size: 12px; color: #93a1b3; line-height: 1.65; min-height: 34px; }
+  .m { font-size: 11px; color: #5f6b7a; margin-top: 8px; }
   .b { font-size: 10px; padding: 2px 7px; border-radius: 8px; margin-left: 4px; vertical-align: middle; }
-  .b.new { background: #10394a; color: #5fd4ff; border: 1px solid #1d5a72; }
-  footer { text-align: center; color: #6c7987; font-size: 11px; margin-top: 34px; line-height: 1.9; }
+  .b.new { background: rgba(94,234,212,.16); color: #5eead4; border: 1px solid rgba(94,234,212,.4); }
+  footer { text-align: center; color: #4c5666; font-size: 11px; margin-top: 34px; line-height: 1.9; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <h1>聊天室</h1>
-  <div class="sub">公共 MQTT · 网页版 · 点击即可进入（无需下载、无需注册）</div>
-  <div class="tip">
-    频道 1 / 2 / 3 公开，频道 4 需要密码（端到端加密）；<code>Ctrl+1~4</code> 切频道 · <code>Ctrl+S</code> 保存记录<br>
-    与 Python 版 <code>chat_client_12345_UI_2.2.py</code> 共用同一套主题与加密，可以进同一个房间
-  </div>
+  <div class="sub">全部版本 · 点击即可在线聊天（无需下载、无需注册）<br>
+    频道 1/2/3 公开 · 频道 4 端到端加密 · <code>Ctrl+1~4</code> 切频道 · <code>Ctrl+S</code> 保存记录</div>
   <div class="top">
-    <a href="./chat-v1.0.0.html">▶ 打开最新版</a>
+    <a href="./chat-v1.0.0.html">▶ 进入最新版</a>
     <a class="ghost" href="./chat-changelog.html">📋 更新日志</a>
   </div>
   <div class="grid">
