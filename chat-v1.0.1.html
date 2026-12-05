@@ -217,11 +217,56 @@
               font-weight:700;color:#04121a;
               background:linear-gradient(180deg,#6ee7db,#38bdf8);
               box-shadow:0 8px 24px rgba(56,189,248,.28)}
+
+  /* ---------- 窄屏/手机：侧栏收成抽屉 ----------
+     宽屏（>720px）布局完全不变；窄屏时侧栏脱离网格、变成从左侧滑出的浮层，
+     聊天区独占整屏宽度，靠顶栏左上角的 ☰ 打开，点遮罩或切频道后自动收起。 */
+  #menu{display:none;flex:0 0 auto;width:34px;height:34px;border-radius:10px;
+        background:rgba(255,255,255,.06);border:1px solid var(--line);
+        color:var(--text);font-size:15px;line-height:1;align-items:center;
+        justify-content:center;padding:0}
+  #menu:hover{background:rgba(94,234,212,.12);border-color:rgba(94,234,212,.40)}
+  #scrim{position:fixed;inset:0;background:rgba(6,8,15,.66);display:none;z-index:25;
+         backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)}
+  #scrim.show{display:block}
+
+  @media (max-width: 720px){
+    #app{grid-template-columns:1fr}
+    #sidebar{position:fixed;left:0;top:0;bottom:0;z-index:30;
+             width:min(78vw, 264px);grid-column:auto;grid-row:auto;
+             background:rgba(11,16,32,.97);
+             backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+             border-right:1px solid var(--line);
+             box-shadow:12px 0 40px rgba(0,0,0,.45);
+             transform:translateX(-102%);transition:transform .22s ease}
+    #sidebar.open{transform:none}
+    #menu{display:flex}
+    #topbar{padding:0 10px 0 8px;gap:6px}
+    .logo{font-size:17px;letter-spacing:.5px}
+    .ver{font-size:10px;padding:1px 5px}
+    #status{font-size:11px}
+    #room{display:none}
+    #nick{font-size:12.5px;max-width:112px;padding:4px 8px}
+    #chat{grid-column:1;grid-row:2;padding:6px 7px 8px}
+    #msgs{padding:12px 10px 6px;border-radius:14px;gap:10px}
+    .msg{max-width:88%}
+    .bubble{font-size:14.5px;padding:8px 12px}
+    #inputbar{padding:0 8px 0 0;gap:7px}
+    #inp{height:40px;font-size:14px;border-radius:20px;padding:0 13px}
+    #send{width:70px;height:40px;font-size:14px;border-radius:20px}
+    #hint{grid-column:1;padding:0 12px;font-size:10.5px}
+    #toast{right:10px;max-width:82%;font-size:12px}
+  }
+  @media (max-width: 420px){
+    #nick{max-width:90px}
+    #status{font-size:10.5px}
+  }
 </style>
 </head>
 <body>
 <div id="app">
   <header id="topbar">
+    <button id="menu" type="button" aria-label="频道与在线列表" title="频道与在线列表">☰</button>
     <div class="brand"><span class="logo">聊天室</span><span class="ver">v1.0.1 · 2.2</span></div>
     <span class="dot" id="dot"></span>
     <span id="status">正在连接公共 MQTT…</span>
@@ -254,6 +299,8 @@
 
   <div id="hint"></div>
 </div>
+
+<div id="scrim"></div>
 
 <div id="overlay">
   <div id="modal">
@@ -892,6 +939,7 @@ function nickColor(name){
 const $ = sel => document.querySelector(sel);
 const el = {
   dot: $("#dot"), status: $("#status"), room: $("#room"), nick: $("#nick"),
+  menu: $("#menu"), scrim: $("#scrim"), sidebar: $("#sidebar"),
   channels: $("#channels"), roster: $("#roster"), msgs: $("#msgs"), empty: $("#empty"),
   inp: $("#inp"), send: $("#send"), toast: $("#toast"), hint: $("#hint"),
   overlay: $("#overlay"), mtitle: $("#mtitle"), msub: $("#msub"), mfield: $("#mfield"),
@@ -1020,7 +1068,7 @@ function renderChannels(){
     meta.textContent = (ch in CHANNEL_PASSWORDS ? "加密 · " : "") + (counts[ch] || 0) + " 人";
     div.appendChild(name);
     div.appendChild(meta);
-    div.addEventListener("click", () => joinChannel(ch));
+    div.addEventListener("click", () => { joinChannel(ch); closeDrawer(); });
     el.channels.appendChild(div);
   });
 }
@@ -1109,6 +1157,15 @@ el.send.addEventListener("click", sendInput);
 el.inp.addEventListener("input", updateSendBtn);
 el.nick.addEventListener("click", () => openModal({ kind: "rename", text: net.username }));
 
+/* ---------------- 窄屏抽屉 ----------------
+   ≤720px 时侧栏是浮层：☰ 开合，点遮罩 / 切频道 / 窗口放大都会自动收起。 */
+function openDrawer(){ el.sidebar.classList.add("open"); el.scrim.classList.add("show"); }
+function closeDrawer(){ el.sidebar.classList.remove("open"); el.scrim.classList.remove("show"); }
+function drawerOpen(){ return el.sidebar.classList.contains("open"); }
+el.menu.addEventListener("click", () => { if (drawerOpen()) closeDrawer(); else openDrawer(); });
+el.scrim.addEventListener("click", closeDrawer);
+window.addEventListener("resize", () => { if (window.innerWidth > 720) closeDrawer(); });
+
 el.msgs.addEventListener("scroll", () => {
   state.atBottom = (el.msgs.scrollHeight - el.msgs.scrollTop - el.msgs.clientHeight) < 28;
 });
@@ -1154,6 +1211,8 @@ document.addEventListener("keydown", ev => {
     else if (ev.key === "Enter"){ ev.preventDefault(); confirmModal(); }
     return;
   }
+  // 抽屉开着时 Esc 先收抽屉，不要顺手把输入框清空
+  if (ev.key === "Escape" && drawerOpen()){ ev.preventDefault(); closeDrawer(); return; }
   const inInput = ev.target === el.inp;
   if (ev.ctrlKey && !ev.altKey && !ev.metaKey){
     if (ev.key >= "1" && ev.key <= "4"){
